@@ -64,14 +64,25 @@ class CameraFlowTest {
         rule.waitUntil(30_000) { freshSceneAccepted() }
         rule.onNodeWithText("Assist").performClick()
         rule.onNodeWithText("Pause camera").performScrollTo().performClick()
+        rule.onNodeWithText("Developer").performClick()
+        assertTrue("Actual detector frame numbers were rendered in Developer", renderedFrameNumber() >= 2)
     }
 
-    private fun frameNumber(): Long = rule.onAllNodesWithText("Frame ", substring = true).fetchSemanticsNodes()
+    // Poll controller state instead of the semantics tree: a live camera recomposes every frame,
+    // so tree queries (which wait for Compose idle) can time out on slow emulators.
+    private fun <T> controllerValue(read: (SightController) -> T): T {
+        var value: T? = null
+        rule.activityRule.scenario.onActivity { value = read(ViewModelProvider(it)[SightSession::class.java].controller) }
+        @Suppress("UNCHECKED_CAST") return value as T
+    }
+
+    private fun frameNumber(): Long = controllerValue { it.timing?.frameId ?: -1L }
+
+    private fun freshSceneAccepted(): Boolean = controllerValue { it.scene.reliability.name in setOf("OPERATIONAL", "REDUCED_CAPABILITY") }
+
+    /** Once the camera is paused Compose idles, so the rendered diagnostic text can be checked. */
+    private fun renderedFrameNumber(): Long = rule.onAllNodesWithText("Frame ", substring = true).fetchSemanticsNodes()
         .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
         .mapNotNull { Regex("Frame (\\d+)").find(it.text)?.groupValues?.get(1)?.toLongOrNull() }
         .maxOrNull() ?: -1
-
-    private fun freshSceneAccepted(): Boolean =
-        rule.onAllNodesWithText("Reliability: OPERATIONAL").fetchSemanticsNodes().isNotEmpty() ||
-            rule.onAllNodesWithText("Reliability: REDUCED_CAPABILITY").fetchSemanticsNodes().isNotEmpty()
 }

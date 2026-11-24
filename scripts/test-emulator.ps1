@@ -13,6 +13,8 @@ try {
     & $Adb -s $Serial shell wm dismiss-keyguard | Out-Null
     & $Adb -s $Serial shell svc power stayon true | Out-Null
     & $Adb -s $Serial shell settings put system screen_off_timeout 1800000 | Out-Null
+    # An interrupted SessionUiTest can leave font_scale at 2.0, which squeezes the camera preview to nothing.
+    & $Adb -s $Serial shell settings put system font_scale 1.0 | Out-Null
     if ($Meta) {
         $apk = 'integrations/meta/adapter/build/outputs/apk/androidTest/debug/adapter-debug-androidTest.apk'
         $runner = 'org.sight.meta.test/androidx.test.runner.AndroidJUnitRunner'
