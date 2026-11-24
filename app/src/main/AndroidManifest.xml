@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Meta DAT declares API 29+ and the adapter API 31+. The app keeps API 26 support and
+         only touches glasses classes when Build.VERSION.SDK_INT >= 31 (see GlassesSupport). -->
+    <uses-sdk tools:overrideLibrary="org.sight.meta, com.meta.wearable.dat.core, com.meta.wearable.dat.camera" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
@@ -14,11 +20,26 @@
     <application android:label="SIGHT" android:icon="@drawable/sight_icon" android:theme="@style/Theme.Sight"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true">
+        <!-- Wearables Developer Center values come from Gradle properties; "0" is Developer Mode. -->
+        <meta-data android:name="com.meta.wearable.mwdat.APPLICATION_ID" android:value="${metaApplicationId}" />
+        <meta-data android:name="com.meta.wearable.mwdat.CLIENT_TOKEN" android:value="${metaClientToken}" />
+        <meta-data android:name="com.meta.wearable.mwdat.ANALYTICS_OPT_OUT" android:value="true" />
+        <meta-data android:name="com.meta.wearable.mwdat.CRASH_REPORTING_OPT_OUT" android:value="true" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Registration callback from the Meta AI app (passed to Wearables.handleIntent). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${metaCallbackScheme}" android:host="${metaCallbackHost}" />
+            </intent-filter>
         </activity>
+        <!-- DAT's registration service must never be reachable on an OS the glasses path refuses. -->
+        <service android:name="com.meta.wearable.acdc.sdk.service.ACDCRegistrationService"
+            android:enabled="@bool/glasses_supported" tools:replace="android:enabled" tools:node="merge" />
     </application>
 </manifest>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Meta glasses camera support requires Android 12 (API 31) or newer. -->
+    <bool name="glasses_supported">false</bool>
+</resources>

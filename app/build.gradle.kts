@@ -15,7 +15,32 @@ android {
         versionCode = 3
         versionName = "3.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Meta Wearables Developer Center settings. Defaults are the documented Developer Mode "0"
+        // placeholders. Real values belong in ~/.gradle/gradle.properties, -P flags or environment
+        // variables, never in this repository.
+        fun metaSetting(name: String, env: String, default: String) =
+            providers.gradleProperty(name).orElse(providers.environmentVariable(env)).getOrElse(default)
+        val metaApplicationId = metaSetting("sightMetaApplicationId", "SIGHT_META_APPLICATION_ID", "0")
+        val metaClientToken = metaSetting("sightMetaClientToken", "SIGHT_META_CLIENT_TOKEN", "0")
+        val metaCallbackScheme = metaSetting("sightMetaCallbackScheme", "SIGHT_META_CALLBACK_SCHEME", "sightglasses")
+        val metaCallbackHost = metaSetting("sightMetaCallbackHost", "SIGHT_META_CALLBACK_HOST", "meta-callback")
+        // Physical frame geometry is unvalidated until the hardware chart test in docs/meta-glasses.md.
+        val glassesRotation = metaSetting("sightMetaGlassesRotation", "SIGHT_META_GLASSES_ROTATION", "0")
+        val glassesMirrored = metaSetting("sightMetaGlassesMirrored", "SIGHT_META_GLASSES_MIRRORED", "false")
+        require(glassesRotation in setOf("0", "90", "180", "270")) { "sightMetaGlassesRotation must be 0, 90, 180 or 270" }
+        require(glassesMirrored in setOf("true", "false")) { "sightMetaGlassesMirrored must be true or false" }
+        manifestPlaceholders += mapOf(
+            "metaApplicationId" to metaApplicationId, "metaClientToken" to metaClientToken,
+            "metaCallbackScheme" to metaCallbackScheme, "metaCallbackHost" to metaCallbackHost)
+        buildConfigField("boolean", "META_DEVELOPER_MODE", (metaApplicationId == "0" && metaClientToken == "0").toString())
+        buildConfigField("String", "META_CALLBACK_URI", "\"$metaCallbackScheme://$metaCallbackHost\"")
+        buildConfigField("int", "META_GLASSES_ROTATION", glassesRotation)
+        buildConfigField("boolean", "META_GLASSES_MIRRORED", glassesMirrored)
+        buildConfigField("String", "META_GLASSES_CALIBRATION",
+            "\"provisional-unvalidated-rotation$glassesRotation-mirrored$glassesMirrored\"")
     }
+    // The official MDK fixtures are shared with the isolated adapter suite instead of copied.
+    sourceSets["androidTest"].assets.srcDir("../integrations/meta/adapter/src/androidTest/assets")
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
@@ -26,6 +51,10 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation(project(":perception"))
+    // Optional glasses camera; only touched at runtime on API 31+.
+    implementation(project(":meta"))
+    implementation("com.meta.wearable:mwdat-core:1.0.1")
+    implementation("com.meta.wearable:mwdat-camera:1.0.1")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
@@ -50,6 +79,8 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // Simulated glasses exist only in instrumentation APKs; never a runtime fallback.
+    androidTestImplementation("com.meta.wearable:mwdat-mockdevice:1.0.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
