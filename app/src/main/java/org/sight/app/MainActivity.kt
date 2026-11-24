@@ -35,10 +35,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
+import org.sight.app.glasses.CameraSourceKind
+import org.sight.app.glasses.GlassesActivityBinding
+import org.sight.app.glasses.GlassesCameraSource
+import org.sight.app.glasses.GlassesSupport
 import org.sight.app.navigation.NavigationController
 import org.sight.app.navigation.NavigationScreen
 import org.sight.core.*
 import kotlin.math.min
+import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF101716)
 private val Mint = Color(0xFFADF4D2)
@@ -49,7 +54,9 @@ private val Tabs = listOf("Assist", "Routes", "Memory", "Settings", "Developer")
 class MainActivity : ComponentActivity() {
     private lateinit var controller: SightController
     private lateinit var navigation: NavigationController
-    private var camera: PhoneCameraSource? = null
+    private var camera: VisualSource? = null
+    /** Present only on Android 12+; DAT classes are never loaded on older releases. */
+    private var glasses: GlassesActivityBinding? = null
     private lateinit var session: SightSession
     private var requestVoice: (() -> Unit)? = null
 
@@ -58,12 +65,19 @@ class MainActivity : ComponentActivity() {
         session = ViewModelProvider(this)[SightSession::class.java]
         controller = session.controller
         navigation = session.navigation
+        if (GlassesSupport.osSupported) glasses = GlassesActivityBinding(this) { controller.perceptionStatus(it) }.also { it.handleIntent(intent) }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary = Ink,
                 background = Ink, surface = Surface, onSurface = Color(0xFFF1F8F3),
                 onBackground = Color(0xFFF1F8F3), secondary = Secondary, secondaryContainer = Mint,
                 onSecondaryContainer = Ink)) { SightApp() }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        glasses?.handleIntent(intent)
     }
 
     private fun stopCamera() { camera?.stop(); camera = null; controller.pause() }
@@ -159,7 +173,7 @@ class MainActivity : ComponentActivity() {
                             navigation.cancelNavigation(); stopCamera(); controller.perceptionStatus("Assistance stopped. Camera, microphone and route guidance are paused.")
                         },modifier=Modifier.heightIn(min=48.dp)) { Text("Stop assistance") }
                     }
-                    Text("${if (controller.running) "Camera active" else "Camera off"} · ${if (controller.listening) "Voice command active" else "Microphone off"}",
+                    Text("${if (controller.running) (if (controller.cameraSource == CameraSourceKind.GLASSES) "Glasses camera active" else "Camera active") else "Camera off"} · ${if (controller.listening) "Voice command active" else "Microphone off"}",
                         color = if (controller.running || controller.listening) Mint else Secondary,
                         modifier = Modifier.testTag("sensor-status").semantics { liveRegion = LiveRegionMode.Polite })
                     if(controller.listening) Text(controller.microphoneStatus,color=Mint,
@@ -258,6 +272,8 @@ class MainActivity : ComponentActivity() {
                             locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
                         "Settings" -> {
+                            GlassesSettings()
+                            HorizontalDivider()
                             Heading("Make room to listen")
                             SwitchRow("Mute SIGHT speech", controller.muted, controller::changeMuted)
                             SwitchRow("Vibrate on a verified find", controller.haptics) { controller.haptics = it }
@@ -283,7 +299,8 @@ class MainActivity : ComponentActivity() {
                         }
                         "Developer" -> {
                             Heading("Evidence, in view")
-                            Text("Live phone source · image coordinates only", color = Secondary)
+                            Text("Live ${if (controller.cameraSource == CameraSourceKind.GLASSES) "glasses" else "phone"} source · image coordinates only", color = Secondary)
+                            Text("Camera source: ${controller.cameraSource.name.lowercase()} · glasses preferred: ${controller.preferGlasses} · glasses stream: ${controller.glassesState?.name?.lowercase() ?: "none"}")
                             Text("Reliability: ${controller.scene.reliability}")
                             Text("Goal: ${controller.scene.goal.type} / ${controller.scene.goal.phase}")
                             Text("Thermal: ${controller.thermalLevel} · Battery: ${controller.batteryPercent}%")
@@ -347,7 +364,8 @@ class MainActivity : ComponentActivity() {
         val visible = controller.running && showPreview
         Box(Modifier.fillMaxWidth().height(if (visible) 220.dp else 1.dp).testTag("camera-host")) {
             if (controller.running) key(controller.cameraGeneration) {
-                AndroidView(factory = { ctx ->
+                if (controller.cameraSource == CameraSourceKind.GLASSES && GlassesSupport.osSupported) GlassesHost(showPreview)
+                else AndroidView(factory = { ctx ->
                     camera?.stop()
                     PreviewView(ctx).apply {
                         scaleType = PreviewView.ScaleType.FIT_CENTER
@@ -376,9 +394,52 @@ class MainActivity : ComponentActivity() {
                     ownedSource?.stop()
                     if (camera === ownedSource) camera = null
                 })
-                if (showPreview) DetectionOverlay(controller.scene, controller.timing)
+                if (showPreview && controller.cameraSource == CameraSourceKind.PHONE) DetectionOverlay(controller.scene, controller.timing)
             }
         }
+    }
+
+    /** Glasses frames feed the same controller path as the phone camera; there is no preview surface. */
+    @Composable
+    private fun GlassesHost(showPreview: Boolean) {
+        DisposableEffect(Unit) {
+            camera?.stop()
+            lateinit var owned: GlassesCameraSource
+            owned = GlassesCameraSource(this@MainActivity,
+                goal = { controller.goalType }, thermal = { controller.thermalLevel },
+                onObservation = { frame, timing -> if (camera === owned) controller.onFrame(frame, timing) },
+                onTiming = { timing -> if (camera === owned) controller.onTiming(timing) },
+                onPacket = { if (camera === owned) controller.onGlassesPacket() },
+                onState = { state -> if (camera === owned) controller.onGlassesState(state) },
+                onFailure = { message -> if (camera === owned) controller.onGlassesFailure(message) },
+                requestedProfile = controller::requestedProfile, textReader = controller.textReader,
+                constrained = { controller.resourceConstrained }, perceptionSuspended = { controller.listening })
+            camera = owned
+            owned.start()
+            onDispose { owned.stop(); if (camera === owned) camera = null }
+        }
+        if (showPreview) Text("Glasses camera · no live preview. Image directions refer to the glasses view.",
+            color = Secondary, modifier = Modifier.padding(horizontal = 24.dp))
+    }
+
+    @Composable
+    private fun GlassesSettings() {
+        Heading("Meta glasses (optional)")
+        Text("SIGHT can use the camera on Ray-Ban Meta glasses instead of the phone camera. If the glasses disconnect, stop sending images, or lose permission, SIGHT says so and switches back to the phone camera.", color = Secondary)
+        val binding = glasses
+        if (binding == null) { Text("Glasses need Android 12 or newer. This phone will use its own camera.", color = Secondary); return }
+        SwitchRow("Use glasses camera when connected", controller.preferGlasses) { if (it) controller.useGlasses() else controller.usePhoneCamera() }
+        Text("Camera in use: ${controller.describeCameraSource()}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        val connection = binding.connection
+        Text("Meta AI: ${connection.registration} · Glasses seen: ${connection.deviceCount} · Glasses camera permission: ${connection.cameraPermission}", color = Secondary)
+        connection.initializationError?.let { Text(it, color = Secondary) }
+        val scope = rememberCoroutineScope()
+        Action("Connect glasses", Modifier.fillMaxWidth()) { binding.connect() }
+        Action("Check glasses status", Modifier.fillMaxWidth()) { scope.launch { binding.refresh(); controller.perceptionStatus("${connection.registration}. ${connection.deviceCount} glasses seen. Glasses camera permission: ${connection.cameraPermission}.") } }
+        Action("Remove glasses registration", Modifier.fillMaxWidth()) { binding.disconnect() }
+        Text("Pair the glasses in the Meta AI app first. Connect glasses asks for the nearby devices permission, opens Meta AI to register SIGHT, then asks for glasses camera permission. Voice: say use glasses, use phone camera, or which camera.", color = Secondary)
+        if (BuildConfig.META_DEVELOPER_MODE) Text("Developer Mode build: Meta application ID and client token are the 0 placeholders. Developer Mode must be on in the Meta AI app.", color = Secondary)
+        Text("Glasses image orientation has not been checked against real hardware, so left and right may be wrong. Microphone and speaker routing through the glasses is not used.", color = Secondary)
     }
 }
 

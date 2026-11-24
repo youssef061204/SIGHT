@@ -15,6 +15,12 @@ import org.sight.core.*
 import java.text.DateFormat
 import java.util.Date
 import org.sight.perception.DetectorProfile
+import org.sight.app.glasses.CameraSourceKind
+import org.sight.app.glasses.CameraSourcePolicy
+import org.sight.app.glasses.GlassesReadiness
+import org.sight.app.glasses.GlassesStreamState
+import org.sight.app.glasses.GlassesSupport
+import org.sight.app.glasses.SourceDecision
 
 class SightController(private val context: Context) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -45,6 +51,14 @@ class SightController(private val context: Context) : AutoCloseable {
     var surfaceSummary by mutableStateOf("Road-scene model has not observed a frame."); private set
     var latestRoadTiming by mutableStateOf<RoadTiming?>(null); private set
     var cameraPose by mutableStateOf<CameraPose?>(null); private set
+    private val settings = context.getSharedPreferences("sight-settings", Context.MODE_PRIVATE)
+    private val sourcePolicy = CameraSourcePolicy().also { it.setPreference(settings.getBoolean("preferGlasses", false)) }
+    /** Which camera currently feeds the detector. The Activity creates the matching VisualSource. */
+    var cameraSource by mutableStateOf(CameraSourceKind.PHONE); private set
+    var preferGlasses by mutableStateOf(sourcePolicy.preferGlasses); private set
+    var glassesState by mutableStateOf<GlassesStreamState?>(null); private set
+    /** Overridable for tests; production checks Android version and Bluetooth permission. */
+    var glassesReadiness: () -> GlassesReadiness = { GlassesSupport.readiness(context) }
     private val roadSamples=ArrayDeque<RoadTiming>()
     // Held-out presence precision passed, but FP/image .025 exceeded the sealed .02 gate.
     // Keep segmentation visible in diagnostics; no automatic surface narration is admitted.
@@ -160,6 +174,7 @@ class SightController(private val context: Context) : AutoCloseable {
                     (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
                         .let { manager -> android.app.ActivityManager.MemoryInfo().also(manager::getMemoryInfo).lowMemory }
                 if (running) accept(engine.tick(now()))
+                if (running && cameraSource == CameraSourceKind.GLASSES) applySource(sourcePolicy.onTick(now()))
                 if (now() - lastRuntimeSampleMs >= 5_000) {
                     lastRuntimeSampleMs = now(); pssKb = android.os.Debug.getPss(); updateRuntimeSummary()
                 }
@@ -198,14 +213,72 @@ class SightController(private val context: Context) : AutoCloseable {
         environment.reset(); orientation.start()
         running = true; accept(engine.setInputAvailable(true, now()))
         lastMessage = "Camera starting. Waiting for fresh visual evidence."
+        val decision = sourcePolicy.onCameraStart(glassesReadiness(), glassesCalibrated(), now())
+        cameraSource = decision.active; glassesState = null
+        decision.message?.let(::sourceStatus)
+    }
+    private fun glassesCalibrated() = BuildConfig.DEBUG && GlassesSupport.simulatedForTest
+
+    /** Glasses stream state from GlassesCameraSource; may trigger a spoken fallback to the phone. */
+    fun onGlassesState(state: GlassesStreamState) {
+        if (!running || cameraSource != CameraSourceKind.GLASSES) return
+        glassesState = state
+        applySource(sourcePolicy.onGlassesState(state, now()))
+    }
+    /** Every delivered glasses packet, for stall detection. */
+    fun onGlassesPacket() {
+        if (running && cameraSource == CameraSourceKind.GLASSES) applySource(sourcePolicy.onFrame(now()))
+    }
+    fun onGlassesFailure(message: String) {
+        if (!running || cameraSource != CameraSourceKind.GLASSES) return
+        lastMessage = message
+        applySource(sourcePolicy.onGlassesState(GlassesStreamState.FAILED, now()))
+    }
+    fun useGlasses() {
+        sourcePolicy.setPreference(true); preferGlasses = true
+        settings.edit().putBoolean("preferGlasses", true).apply()
+        if (running) applySource(sourcePolicy.onCameraStart(glassesReadiness(), glassesCalibrated(), now()), forceRestart = true)
+        else sourceStatus(when (glassesReadiness()) {
+            GlassesReadiness.UNSUPPORTED_OS -> "Glasses need Android 12 or newer. SIGHT will keep using the phone camera."
+            GlassesReadiness.BLUETOOTH_PERMISSION_REQUIRED -> "Glasses preferred. Open Settings, then Connect glasses, to allow nearby devices."
+            GlassesReadiness.READY -> "Glasses preferred. SIGHT will try the glasses camera when you start the camera."
+        })
+    }
+    fun usePhoneCamera() {
+        settings.edit().putBoolean("preferGlasses", false).apply()
+        preferGlasses = false
+        applySource(sourcePolicy.usePhone().let { if (running) it else it.copy(switched = false) })
+    }
+    fun describeCameraSource(): String = when {
+        !running -> "Camera is off. ${if (preferGlasses) "Glasses are preferred when connected." else "The phone camera will be used."}"
+        cameraSource == CameraSourceKind.GLASSES && glassesState == GlassesStreamState.STREAMING -> "Using the glasses camera."
+        cameraSource == CameraSourceKind.GLASSES -> "Connecting to the glasses camera."
+        else -> "Using the phone camera."
+    }
+    private fun applySource(decision: SourceDecision, forceRestart: Boolean = false) {
+        if (running && (decision.switched || forceRestart)) {
+            // A new source cannot inherit image identities or pending results from the old one.
+            cameraGeneration++
+            activeSource = null; activeGeometryEpoch = null; timing = null; stageSamples.clear(); glassesState = null
+            accept(engine.setInputAvailable(false, now())); accept(engine.setInputAvailable(true, now()))
+        }
+        cameraSource = if (running) decision.active else CameraSourceKind.PHONE
+        decision.message?.let(::sourceStatus)
+    }
+    /** Source changes are always spoken: the person may not see the screen. */
+    private fun sourceStatus(message: String) {
+        lastMessage = message
+        speech.offer(Announcement(message, SpeechPriority.USER_REQUEST, kind = AnnouncementKind.STATUS, validUntilMs = now() + 30_000))
     }
     fun pause() {
+        sourcePolicy.onCameraStop(); cameraSource = CameraSourceKind.PHONE; glassesState = null
         orientation.stop(); environment.reset(); cameraPose=null
         running = false; activeSource = null; activeGeometryEpoch = null; voice.cancel(); speech.stop()
         accept(engine.setInputAvailable(false, now()))
         lastMessage = "Camera paused. Visual observations are unavailable."
     }
     fun failure(message: String) {
+        sourcePolicy.onCameraStop(); cameraSource = CameraSourceKind.PHONE; glassesState = null
         orientation.stop(); environment.reset()
         running = false; activeSource = null; activeGeometryEpoch = null; speech.stop(); accept(engine.setInputAvailable(false, now())); lastMessage = message
     }
@@ -270,6 +343,9 @@ class SightController(private val context: Context) : AutoCloseable {
             "unmute" -> { changeMuted(false); return }
             "repeat" -> { repeat(); return }
             "pause camera", "stop camera" -> { pause(); return }
+            "use glasses", "use the glasses", "use glasses camera", "use the glasses camera", "switch to glasses", "connect glasses" -> { useGlasses(); return }
+            "use phone", "use phone camera", "use the phone camera", "switch to phone", "switch to phone camera" -> { usePhoneCamera(); return }
+            "which camera", "camera source", "what camera", "which camera am i using" -> { sourceStatus(describeCameraSource()); return }
         }
         if (externalCommand(value)) { deferredNavigationCue=null; return }
         TextLandmarkSearch.fromCommand(value,now())?.let { search ->
@@ -413,6 +489,8 @@ class SightController(private val context: Context) : AutoCloseable {
         .put("schema", "sight.diagnostics.v3")
         .put("appVersion", BuildConfig.VERSION_NAME)
         .put("source", activeSource ?: "unavailable")
+        .put("cameraSource", cameraSource.name).put("preferGlasses", preferGlasses)
+        .put("glassesState", glassesState?.name ?: "none")
         .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
         .put("androidApi", Build.VERSION.SDK_INT)
         .put("model", timing?.modelId ?: "unavailable")
