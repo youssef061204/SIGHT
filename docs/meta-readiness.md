@@ -1,6 +1,6 @@
 # Meta integration evidence and remaining work
 
-Historical SIGHT 2 snapshot. The current shared inference pipeline and executed eight-test MDK suite are documented in [Meta 3 readiness](meta-v3.md).
+Historical SIGHT 2 snapshot. The current shared inference pipeline and executed eight-test MDK suite are documented in [Meta 3 readiness](meta-v3.md). The phone-app integration (2026-11-24), its app-path Mock Device Kit results and the step-by-step hardware checklist are in [Meta glasses in the app](meta-glasses.md). Physical glasses are still untested.
 
 Research date: **2026-10-23**. No Meta glasses were available. No physical pairing, glasses camera inference, wearable microphone audio, or validated navigation result is claimed.
 

@@ -1,6 +1,6 @@
 # Optional Meta DAT camera and perception integration
 
-This is an isolated Android library project using the official **Meta DAT 1.0.1** artifacts. It is intentionally outside SIGHT's phone application dependency graph. The phone APK does not initialize Meta, ask for Meta credentials, or offer a pretend glasses connection.
+This Android library uses the official **Meta DAT 1.0.1** artifacts. **Since 2026-11-24 the phone app includes it as `:meta`**, gated at runtime to Android 12+ (API 31). The app initializes DAT only when the person connects glasses or prefers the glasses camera. See [Meta glasses in the app](../../docs/meta-glasses.md) for the app integration, spoken fallback, credentials and the hardware checklist. The library can still be built on its own as the isolated project described below. Simulated glasses (`mwdat-mockdevice`) are used only in instrumentation tests, never as a runtime fallback.
 
 `MetaDatCameraAdapter` requests an actual DAT session, checks actual registration and camera permission, awaits session readiness, subscribes before starting the camera stream, and exposes a one-frame queue containing an owned copy of the SDK's uncompressed buffer. Pause/stop flush the queue. Frames carry the stream presentation timestamp, separate handset receipt time, and an explicit mock/glasses provenance label. No host-side dummy device implements the official SDK interfaces.
 
@@ -35,7 +35,7 @@ SIGHT 3.0 adds `MetaPerceptionIntegrationTest`: decoded color-chart values, a li
 
 The adapter's default first-frame timeout is 20 seconds; the emulator stream test explicitly extends it to 60 seconds. These are deadlines, not measured latency. The initial emulator-camera feed failed to emit HEVC codec configuration; the passing file feed avoids claiming that the emulator camera path succeeded. [Initial failures](../../evaluation/results/emulator-api35/meta-initial-failures.txt) remain inspectable. Mock capture-clock synchronization is explicitly false. The separate API 30 emulator cannot run this API 31+ adapter.
 
-A production host must supply its Wearables Developer Center application ID/client token, callback URI, foreground lifecycle, Bluetooth runtime permission flow, and user-visible registration controls. Developer Mode can use the documented `0` placeholders. Keep `mwdat-mockdevice` restricted to debug/instrumentation dependencies; do not ship simulated devices as a runtime fallback.
+The phone app now supplies the Wearables Developer Center application ID/client token (Gradle properties defaulting to `0`), callback URI, foreground lifecycle, Bluetooth runtime permission flow and user-visible registration controls. These have been exercised only against the Mock Device Kit. Developer Mode can use the documented `0` placeholders. Keep `mwdat-mockdevice` restricted to debug/instrumentation dependencies; do not ship simulated devices as a runtime fallback.
 
 See [the readiness record](../../docs/meta-readiness.md) for evidence, current API references, and the hardware acceptance checklist.
 

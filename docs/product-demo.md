@@ -44,7 +44,7 @@ API 35 app integration passed 15 native checks in 48.877 seconds; API 30 passed 
 
 ## Meta mock integration
 
-The optional Meta Mock Device Kit demo is a separate project and APK. It can route mock decoded frames through shared inference. It is not actual glasses hardware and does not demonstrate glasses microphone/speaker use, physical camera orientation, or wearable operation. See [Meta integration status](meta-v3.md).
+The phone app can now use Ray-Ban Meta glasses as an optional camera (Settings → Meta glasses; Android 12+). That path has been tested only with the official Mock Device Kit on emulators; see [Meta glasses in the app](meta-glasses.md). The original Meta Mock Device Kit demo is a separate project and APK. It can route mock decoded frames through shared inference. It is not actual glasses hardware and does not demonstrate glasses microphone/speaker use, physical camera orientation, or wearable operation. See [Meta integration status](meta-v3.md).
 
 ## Demo media
 

@@ -62,7 +62,7 @@ API 30 and API 35 instrumentation suites passed 15 checks each, including UI sem
 
 ## G. Meta glasses
 
-The optional Meta Wearables Mock Device Kit adapter is a separate mock APK/project. It imports shared production core and object-perception code. The current official mock suite passed all 8 native instrumentation checks in 8.262 s, including decoded frame conversion and a real detector/Find path. This is not the phone app controlling real glasses. It does not establish physical camera calibration, optics, head orientation, synchronized capture timing, microphone input, speaker routing, comfort, or battery life. No real glasses hardware has been tested. See [Meta integration limits](meta-v3.md).
+Update 2026-11-24: the phone app now includes the adapter as an optional, API 31+ glasses camera source with spoken phone fallback, verified only with the official Mock Device Kit on emulators ([details](meta-glasses.md)). The text below describes the earlier state: the optional Meta Wearables Mock Device Kit adapter was a separate mock APK/project. It imports shared production core and object-perception code. The current official mock suite passed all 8 native instrumentation checks in 8.262 s, including decoded frame conversion and a real detector/Find path. This is not the phone app controlling real glasses. It does not establish physical camera calibration, optics, head orientation, synchronized capture timing, microphone input, speaker routing, comfort, or battery life. No real glasses hardware has been tested. See [Meta integration limits](meta-v3.md).
 
 ## H. Testing
 

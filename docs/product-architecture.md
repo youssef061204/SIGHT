@@ -54,7 +54,7 @@ The retained app session owns task state, not an Activity or camera. Camera, mic
 
 ## Meta boundary
 
-The Meta Wearables Mock Device Kit adapter is an isolated mock integration and separate APK. It imports shared core/perception sources and demonstrates decoded mock-frame conversion through real inference and Find logic. It does not provide a physical glasses host experience or prove optics, microphone, audio routing, clock synchronization, or performance on glasses. See [historical Meta integration record](meta-v3.md).
+Since 2026-11-24 the app links the Meta adapter as `:meta` behind an API 31 runtime gate. `CameraSourcePolicy` chooses the phone or the glasses camera, and both feed the same detector and `SightEngine`; see [Meta glasses in the app](meta-glasses.md). Simulated evidence only. Historically, the Meta Wearables Mock Device Kit adapter was an isolated mock integration and separate APK. It imports shared core/perception sources and demonstrates decoded mock-frame conversion through real inference and Find logic. It does not provide a physical glasses host experience or prove optics, microphone, audio routing, clock synchronization, or performance on glasses. See [historical Meta integration record](meta-v3.md).
 
 ## Validation record
 
