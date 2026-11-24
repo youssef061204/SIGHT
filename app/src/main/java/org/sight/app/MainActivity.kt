@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        glasses?.handleIntent(intent)
+        if (android.os.Build.VERSION.SDK_INT >= 31) glasses?.handleIntent(intent)
     }
 
     private fun stopCamera() { camera?.stop(); camera = null; controller.pause() }
@@ -364,7 +364,7 @@ class MainActivity : ComponentActivity() {
         val visible = controller.running && showPreview
         Box(Modifier.fillMaxWidth().height(if (visible) 220.dp else 1.dp).testTag("camera-host")) {
             if (controller.running) key(controller.cameraGeneration) {
-                if (controller.cameraSource == CameraSourceKind.GLASSES && GlassesSupport.osSupported) GlassesHost(showPreview)
+                if (controller.cameraSource == CameraSourceKind.GLASSES && android.os.Build.VERSION.SDK_INT >= 31) GlassesHost(showPreview)
                 else AndroidView(factory = { ctx ->
                     camera?.stop()
                     PreviewView(ctx).apply {
@@ -400,6 +400,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Glasses frames feed the same controller path as the phone camera; there is no preview surface. */
+    @androidx.annotation.RequiresApi(31)
     @Composable
     private fun GlassesHost(showPreview: Boolean) {
         DisposableEffect(Unit) {
@@ -410,7 +411,7 @@ class MainActivity : ComponentActivity() {
                 onObservation = { frame, timing -> if (camera === owned) controller.onFrame(frame, timing) },
                 onTiming = { timing -> if (camera === owned) controller.onTiming(timing) },
                 onPacket = { if (camera === owned) controller.onGlassesPacket() },
-                onState = { state -> if (camera === owned) controller.onGlassesState(state) },
+                onState = { state, code -> if (camera === owned) controller.onGlassesState(state, code) },
                 onFailure = { message -> if (camera === owned) controller.onGlassesFailure(message) },
                 requestedProfile = controller::requestedProfile, textReader = controller.textReader,
                 constrained = { controller.resourceConstrained }, perceptionSuspended = { controller.listening })
@@ -427,7 +428,13 @@ class MainActivity : ComponentActivity() {
         Heading("Meta glasses (optional)")
         Text("SIGHT can use the camera on Ray-Ban Meta glasses instead of the phone camera. If the glasses disconnect, stop sending images, or lose permission, SIGHT says so and switches back to the phone camera.", color = Secondary)
         val binding = glasses
-        if (binding == null) { Text("Glasses need Android 12 or newer. This phone will use its own camera.", color = Secondary); return }
+        if (android.os.Build.VERSION.SDK_INT < 31 || binding == null) { Text("Glasses need Android 12 or newer. This phone will use its own camera.", color = Secondary); return }
+        GlassesControls(binding)
+    }
+
+    @androidx.annotation.RequiresApi(31)
+    @Composable
+    private fun GlassesControls(binding: GlassesActivityBinding) {
         SwitchRow("Use glasses camera when connected", controller.preferGlasses) { if (it) controller.useGlasses() else controller.usePhoneCamera() }
         Text("Camera in use: ${controller.describeCameraSource()}", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         val connection = binding.connection

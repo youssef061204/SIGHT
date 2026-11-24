@@ -2,6 +2,7 @@ package org.sight.app.glasses
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,7 @@ class GlassesCameraSource(
     private val onObservation: (FrameObservation, StageTiming) -> Unit,
     private val onTiming: (StageTiming) -> Unit,
     private val onPacket: () -> Unit,
-    private val onState: (GlassesStreamState) -> Unit,
+    private val onState: (GlassesStreamState, String?) -> Unit,
     private val onFailure: (String) -> Unit,
     private val requestedProfile: () -> DetectorProfile = { DetectorProfile.FAST },
     private val textReader: AsyncTextReader? = null,
@@ -71,15 +72,35 @@ class GlassesCameraSource(
     private var lastTimestamp = -1L
     private var geometryKey = ""
     private var geometryEpoch = 0L
+    @Volatile private var requested = false
 
     fun start() {
         if (closed.get() || !active.compareAndSet(false, true)) return
         scope.launch {
-            adapter.start()
-            launch { adapter.status.collect { status -> map(status.state)?.let { if (active.get()) onState(it) } } }
+            Log.i(TAG, "$sourceId: requesting DAT session (simulated=$simulated)")
+            launch {
+                adapter.status.collect { status ->
+                    Log.i(TAG, "$sourceId: ${status.state} ${status.errorCode ?: ""} ${status.detail ?: ""}")
+                    // The adapter starts STOPPED; only states after the request describe this session.
+                    if (status.state != MetaSourceState.STOPPED || requested) map(status)?.let { if (active.get()) onState(it, status.errorCode) }
+                }
+            }
+            try { adapter.start() } catch (error: Exception) {
+                Log.w(TAG, "$sourceId: DAT start failed", error)
+                if (active.get()) onState(GlassesStreamState.FAILED, null)
+                return@launch
+            }
+            requested = true
+            Log.i(TAG, "$sourceId: DAT start returned ${adapter.status.value.state}")
+            adapter.status.value.let { status -> map(status)?.let { if (active.get()) onState(it, status.errorCode) } }
             withContext(worker) { loop() }
         }
     }
+
+    private fun map(status: org.sight.meta.MetaSourceStatus): GlassesStreamState? =
+        // Powering off or leaving range ends the session from the device side: that is a disconnect.
+        if (status.state == MetaSourceState.FAILED && status.errorCode in DEVICE_ENDED) GlassesStreamState.DISCONNECTED
+        else map(status.state)
 
     private fun map(state: MetaSourceState): GlassesStreamState? = when (state) {
         MetaSourceState.STARTING, MetaSourceState.WAITING_FOR_FRAMES -> GlassesStreamState.CONNECTING
@@ -93,9 +114,22 @@ class GlassesCameraSource(
     }
 
     private suspend fun loop() {
+        var waitingSinceMs: Long? = null
+        var stallReported = false
         while (active.get() && kotlin.coroutines.coroutineContext.isActive) {
             val packet = adapter.takeLatest()
-            if (packet == null) { delay(15); continue }
+            if (packet == null) {
+                // Only time spent waiting counts: slow inference or model loading is not a stall.
+                val now = SystemClock.elapsedRealtime()
+                val since = waitingSinceMs ?: now.also { waitingSinceMs = it }
+                if (packets.get() > 0 && !stallReported && now - since >= STALL_AFTER_MS) {
+                    stallReported = true
+                    Log.w(TAG, "$sourceId: no frame for ${now - since} ms while waiting")
+                    withContext(Dispatchers.Main.immediate) { if (active.get()) onState(GlassesStreamState.STALLED, null) }
+                }
+                delay(15); continue
+            }
+            waitingSinceMs = null
             packets.incrementAndGet()
             withContext(Dispatchers.Main.immediate) { if (active.get()) onPacket() }
             if (perceptionSuspended()) { skipped++; continue }
@@ -168,5 +202,5 @@ class GlassesCameraSource(
         }
     }
 
-    private companion object { val sessions = AtomicLong() }
+    private companion object { const val TAG = "SightGlasses"; const val STALL_AFTER_MS = 4_000L; val DEVICE_ENDED = setOf("SESSION_ENDED_BY_DEVICE", "DEVICE_DISCONNECTED"); val sessions = AtomicLong() }
 }

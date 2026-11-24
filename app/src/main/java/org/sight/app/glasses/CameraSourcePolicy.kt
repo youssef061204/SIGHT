@@ -6,7 +6,7 @@ enum class CameraSourceKind { PHONE, GLASSES }
 enum class GlassesReadiness { UNSUPPORTED_OS, BLUETOOTH_PERMISSION_REQUIRED, READY }
 
 /** App-level view of the DAT stream; mapped from the adapter's MetaSourceState. */
-enum class GlassesStreamState { CONNECTING, STREAMING, PAUSED, NO_DEVICE, DISCONNECTED, NOT_REGISTERED, NO_CAMERA_PERMISSION, FAILED }
+enum class GlassesStreamState { CONNECTING, STREAMING, STALLED, PAUSED, NO_DEVICE, DISCONNECTED, NOT_REGISTERED, NO_CAMERA_PERMISSION, FAILED }
 
 /** [message] must be spoken: the person using SIGHT may not be able to see the screen. */
 data class SourceDecision(val active: CameraSourceKind, val switched: Boolean, val message: String?)
@@ -18,7 +18,8 @@ data class SourceDecision(val active: CameraSourceKind, val switched: Boolean, v
  * asks again ("use glasses") to retry.
  */
 class CameraSourcePolicy(
-    private val stallAfterMs: Long = 4_000,
+    /** Backstop only: the source reports STALLED after 4 s of waiting for frames. */
+    private val stallAfterMs: Long = 20_000,
     private val connectTimeoutMs: Long = 15_000,
 ) {
     init { require(stallAfterMs > 0 && connectTimeoutMs > 0) }
@@ -48,11 +49,13 @@ class CameraSourcePolicy(
 
     private var calibrated = false
 
-    fun onGlassesState(state: GlassesStreamState, nowMs: Long): SourceDecision {
+    /** [errorCode] is the DAT error name, when one was reported, used to give a specific spoken reason. */
+    fun onGlassesState(state: GlassesStreamState, nowMs: Long, errorCode: String? = null): SourceDecision {
         if (active != CameraSourceKind.GLASSES) return keep(active, null)
         return when (state) {
             GlassesStreamState.CONNECTING -> keep(CameraSourceKind.GLASSES, null)
             GlassesStreamState.STREAMING -> onFrame(nowMs)
+            GlassesStreamState.STALLED -> fallback("Glasses camera stopped sending images.")
             GlassesStreamState.PAUSED -> fallback("Glasses camera paused, for example because the glasses were taken off or folded.")
             GlassesStreamState.NO_DEVICE -> fallback("No glasses are connected.")
             GlassesStreamState.DISCONNECTED -> fallback("Glasses disconnected.")
@@ -60,7 +63,7 @@ class CameraSourcePolicy(
                 else "SIGHT is not registered with Meta AI. Open Settings, then Connect glasses.")
             GlassesStreamState.NO_CAMERA_PERMISSION -> fallback(if (streamed) "Glasses camera permission was turned off."
                 else "Glasses camera permission is needed. Open Settings, then Connect glasses.")
-            GlassesStreamState.FAILED -> fallback("Glasses camera stopped working.")
+            GlassesStreamState.FAILED -> fallback(failureReason(errorCode))
         }
     }
 
@@ -77,7 +80,7 @@ class CameraSourcePolicy(
     fun onTick(nowMs: Long): SourceDecision {
         if (active != CameraSourceKind.GLASSES) return keep(active, null)
         connectingSinceMs?.let { if (nowMs - it >= connectTimeoutMs) return fallback("Glasses camera did not start.") }
-        lastFrameAtMs?.let { if (nowMs - it >= stallAfterMs) return fallback("Glasses camera stopped sending images.") }
+        lastFrameAtMs?.let { if (nowMs - it >= stallAfterMs) return fallback("Glasses camera stopped responding.") }
         return keep(CameraSourceKind.GLASSES, null)
     }
 
@@ -90,6 +93,13 @@ class CameraSourcePolicy(
     }
 
     fun onCameraStop() = reset()
+
+    private fun failureReason(code: String?) = when (code) {
+        "THERMAL_CRITICAL", "THERMAL_EMERGENCY" -> "The glasses are too hot and stopped the camera."
+        "BATTERY_CRITICAL", "PEAK_POWER_SHUTDOWN" -> "The glasses battery is too low for the camera."
+        "DAT_APP_ON_THE_GLASSES_UPDATE_REQUIRED", "INSUFFICIENT_SDK_VERSION" -> "The glasses software needs an update in the Meta AI app."
+        else -> "Glasses camera stopped working."
+    }
 
     private fun reset() { active = CameraSourceKind.PHONE; streamed = false; connectingSinceMs = null; lastFrameAtMs = null }
 

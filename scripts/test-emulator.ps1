@@ -11,6 +11,8 @@ Push-Location $projectRoot
 try {
     & $Adb -s $Serial shell input keyevent KEYCODE_WAKEUP | Out-Null
     & $Adb -s $Serial shell wm dismiss-keyguard | Out-Null
+    # stayon only applies while powered; some emulator images report a battery with no charger.
+    & $Adb -s $Serial shell dumpsys battery set ac 1 | Out-Null
     & $Adb -s $Serial shell svc power stayon true | Out-Null
     & $Adb -s $Serial shell settings put system screen_off_timeout 1800000 | Out-Null
     # An interrupted SessionUiTest can leave font_scale at 2.0, which squeezes the camera preview to nothing.

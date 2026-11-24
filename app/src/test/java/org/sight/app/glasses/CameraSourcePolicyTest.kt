@@ -61,6 +61,13 @@ class CameraSourcePolicyTest {
         }
     }
 
+    @Test fun glassesErrorCodesGiveSpecificSpokenReasons() {
+        assertTrue(streaming().onGlassesState(GlassesStreamState.FAILED, 2_000, "THERMAL_CRITICAL").message!!.startsWith("The glasses are too hot"))
+        assertTrue(streaming().onGlassesState(GlassesStreamState.FAILED, 2_000, "BATTERY_CRITICAL").message!!.startsWith("The glasses battery is too low"))
+        assertTrue(streaming().onGlassesState(GlassesStreamState.FAILED, 2_000, "DAT_APP_ON_THE_GLASSES_UPDATE_REQUIRED").message!!.contains("needs an update"))
+        assertTrue(streaming().onGlassesState(GlassesStreamState.FAILED, 2_000, "UNEXPECTED_ERROR").message!!.startsWith("Glasses camera stopped working."))
+    }
+
     @Test fun disconnectAfterStreamingSaysDisconnected() {
         val decision = streaming().onGlassesState(GlassesStreamState.DISCONNECTED, 2_000)
         assertTrue(decision.message!!.startsWith("Glasses disconnected."))
@@ -74,13 +81,25 @@ class CameraSourcePolicyTest {
         assertTrue(revoked.message!!.contains("was turned off"))
     }
 
-    @Test fun stalledStreamFallsBackAfterTheStallWindowOnly() {
-        val policy = streaming() // last frame at 1_000
+    @Test fun stalledStateFromTheSourceFallsBackWithSpeech() {
+        val stalled = streaming().onGlassesState(GlassesStreamState.STALLED, 6_000)
+        assertEquals(CameraSourceKind.PHONE, stalled.active)
+        assertTrue(stalled.message!!.startsWith("Glasses camera stopped sending images."))
+    }
+
+    @Test fun watchdogFallsBackWhenNoPacketArrivesWithinTheBackstopWindowOnly() {
+        val policy = streaming() // last frame at 1_000, backstop 4_000 in this fixture
         assertNull(policy.onTick(4_999).message)
         assertEquals(CameraSourceKind.GLASSES, policy.active)
         val stalled = policy.onTick(5_000)
         assertEquals(CameraSourceKind.PHONE, stalled.active)
-        assertTrue(stalled.message!!.startsWith("Glasses camera stopped sending images."))
+        assertTrue(stalled.message!!.startsWith("Glasses camera stopped responding."))
+    }
+
+    @Test fun defaultBackstopToleratesSlowInference() {
+        val policy = CameraSourcePolicy().also { it.setPreference(true); it.onCameraStart(GlassesReadiness.READY, false, 0); it.onFrame(1_000) }
+        assertEquals(CameraSourceKind.GLASSES, policy.onTick(15_000).active)
+        assertEquals(CameraSourceKind.PHONE, policy.onTick(21_000).active)
     }
 
     @Test fun glassesThatNeverDeliverAFrameTimeOut() {

@@ -57,6 +57,9 @@ class SightController(private val context: Context) : AutoCloseable {
     var cameraSource by mutableStateOf(CameraSourceKind.PHONE); private set
     var preferGlasses by mutableStateOf(sourcePolicy.preferGlasses); private set
     var glassesState by mutableStateOf<GlassesStreamState?>(null); private set
+    /** Spoken camera-source messages, kept for diagnostics and tests (no TTS engine required). */
+    private val sourceEvents = ArrayDeque<JSONObject>()
+    fun sourceMessages(): List<String> = sourceEvents.map { it.getString("text") }
     /** Overridable for tests; production checks Android version and Bluetooth permission. */
     var glassesReadiness: () -> GlassesReadiness = { GlassesSupport.readiness(context) }
     private val roadSamples=ArrayDeque<RoadTiming>()
@@ -220,10 +223,10 @@ class SightController(private val context: Context) : AutoCloseable {
     private fun glassesCalibrated() = BuildConfig.DEBUG && GlassesSupport.simulatedForTest
 
     /** Glasses stream state from GlassesCameraSource; may trigger a spoken fallback to the phone. */
-    fun onGlassesState(state: GlassesStreamState) {
+    fun onGlassesState(state: GlassesStreamState, errorCode: String? = null) {
         if (!running || cameraSource != CameraSourceKind.GLASSES) return
         glassesState = state
-        applySource(sourcePolicy.onGlassesState(state, now()))
+        applySource(sourcePolicy.onGlassesState(state, now(), errorCode))
     }
     /** Every delivered glasses packet, for stall detection. */
     fun onGlassesPacket() {
@@ -267,6 +270,8 @@ class SightController(private val context: Context) : AutoCloseable {
     }
     /** Source changes are always spoken: the person may not see the screen. */
     private fun sourceStatus(message: String) {
+        if (sourceEvents.size >= 50) sourceEvents.removeFirst()
+        sourceEvents.addLast(JSONObject().put("atMs", now()).put("source", cameraSource.name).put("text", message))
         lastMessage = message
         speech.offer(Announcement(message, SpeechPriority.USER_REQUEST, kind = AnnouncementKind.STATUS, validUntilMs = now() + 30_000))
     }
@@ -512,6 +517,7 @@ class SightController(private val context: Context) : AutoCloseable {
             .put("ocrMs", sample.ocrMs).put("totalMs", sample.totalMs)
             .put("analyzed", sample.analyzed).put("skipped", sample.skipped) }))
         .put("speech", JSONArray(speechSamples.toList()))
+        .put("cameraSourceEvents", JSONArray(sourceEvents.toList()))
         .put("speechDecisions", JSONArray(speechDecisions.toList()))
         .put("ocr", JSONArray(ocrSamples.map { sample -> JSONObject()
             .put("frameId", sample.frameId).put("submittedAtMs", sample.submittedAtMs)
