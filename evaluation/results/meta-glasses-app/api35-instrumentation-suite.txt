@@ -1,0 +1,21 @@
+﻿
+org.sight.app.CameraFlowTest:.
+org.sight.app.InspectionRuntimeTest:..
+org.sight.app.IntegratedNavigationTest:.
+org.sight.app.MemoryDeletionTest:.
+org.sight.app.MetaGlassesAppPathTest:......
+org.sight.app.NativePerceptionTest:..
+org.sight.app.NativeRoadPipelineTest:.
+org.sight.app.NativeSpeechQueueTest:
+org.sight.app.NativeSpeechQueueTest:
+org.sight.app.NativeSpeechTest:
+org.sight.app.NativeSpeechTest:
+org.sight.app.NativeVoiceRecognitionTest:.
+org.sight.app.PixelPipelineTest:...
+org.sight.app.SessionUiTest:...
+
+Time: 437.813
+
+OK (23 tests)
+
+

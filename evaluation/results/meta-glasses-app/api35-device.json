@@ -1,0 +1,14 @@
+{
+  "serial": "emulator-5558",
+  "avd": "SightApi35Atd (AOSP ATD x86_64)",
+  "simulated": true,
+  "properties": {
+    "ro.build.fingerprint": "Android/sdk_slim_x86_64/emu64x:15/AE3A.240806.019/12368160:userdebug/test-keys",
+    "ro.build.version.sdk": "35",
+    "ro.product.cpu.abilist": "x86_64"
+  },
+  "display": "Physical size: 320x640\nOverride size: 540x1200",
+  "density": "Physical density: 160\nOverride density: 210",
+  "fontScale": "1.0",
+  "note": "Emulator with the official Meta Mock Device Kit 1.0.1. Not physical glasses and not a physical phone."
+}

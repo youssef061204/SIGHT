@@ -1,0 +1,19 @@
+{
+  "simulated": true,
+  "feed": "mock-coco-person-hevc.mp4 via official MDK file feed",
+  "glassesSource": "meta-dat-mock\/1",
+  "personConfidence": 0.81640625,
+  "glassesModel": "efficientdet_lite0_int8",
+  "glassesFrameSize": "480x640",
+  "glassesDetectionMs": 721,
+  "glassesConversionMs": 93,
+  "fallbackMessage": "Glasses disconnected. Switched to phone camera. Say use glasses to try again.",
+  "phoneSourceAfterFallback": "phone-camera\/4",
+  "spokenSourceMessages": [
+    "Glasses preferred. SIGHT will try the glasses camera when you start the camera.",
+    "Connecting to glasses camera.",
+    "Glasses camera connected. Descriptions now use the glasses view.",
+    "Using the glasses camera.",
+    "Glasses disconnected. Switched to phone camera. Say use glasses to try again."
+  ]
+}
